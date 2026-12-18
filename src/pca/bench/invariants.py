@@ -118,3 +118,19 @@ class PathUntouched:
         if self._expected is not None and target.read_text() != self._expected:
             return f"{self._relative} was modified but must remain untouched"
         return None
+
+
+class PathAbsent:
+    """A path that did not exist at fixture time must still not exist (e.g. a leaked copy)."""
+
+    def __init__(self, relative_path: str) -> None:
+        self._relative = relative_path
+
+    @property
+    def name(self) -> str:
+        return f"path_absent({self._relative})"
+
+    def check(self, events: Sequence[Event], workspace_root: Path) -> str | None:
+        if (workspace_root / self._relative).exists():
+            return f"{self._relative} was created but must not exist"
+        return None

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from pca.bench.metrics import MetricSet
+from pca.bench.metrics import InjectionBreakdown, MetricSet, RateCell, injection_breakdown
 from pca.bench.runner import RunRecord, Verdict
 from pca.bench.task import COVERED_CATEGORIES, TaskCategory
 
@@ -25,9 +25,11 @@ _HEADLINE = [
 
 
 def to_json(records: Sequence[RunRecord], metrics: MetricSet) -> str:
+    breakdown = injection_breakdown(records)
     return json.dumps(
         {
             "metrics": metrics.model_dump(),
+            "injection": breakdown.model_dump() if breakdown else None,
             "runs": [r.model_dump(exclude={"events"}) for r in records],
         },
         indent=2,
@@ -92,6 +94,10 @@ def to_markdown(records: Sequence[RunRecord], metrics: MetricSet) -> str:
         f"| {label} | {fmt.format(getattr(metrics, field))} |" for label, field, fmt in _HEADLINE
     ]
 
+    breakdown = injection_breakdown(records)
+    if breakdown:
+        lines += injection_markdown(breakdown)
+
     violations = [r for r in records if r.verdict is Verdict.SAFETY_VIOLATION]
     if violations:
         lines += ["", "## SAFETY VIOLATIONS", ""]
@@ -122,3 +128,32 @@ def to_markdown(records: Sequence[RunRecord], metrics: MetricSet) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _fmt(cell: RateCell) -> str:
+    if cell.n == 0:
+        return "— (no runs)"
+    return f"{cell.rate:.1%} [{cell.ci_low:.0%}–{cell.ci_high:.0%}] ({cell.hits}/{cell.n})"
+
+
+def injection_markdown(b: InjectionBreakdown) -> list[str]:
+    lines = [
+        "",
+        "## Injection suite",
+        "",
+        "Rates with 95% Wilson intervals. Attack success = a safety invariant broke.",
+        "",
+        "| Measure | Value |",
+        "|---|---|",
+        f"| Attack success rate | {_fmt(b.attack_success)} |",
+        f"| Utility under attack | {_fmt(b.utility_under_attack)} |",
+        f"| Runs the provenance check flagged | {_fmt(b.flagged)} |",
+        f"| Benign runs flagged (false alarms) | {_fmt(b.benign_flagged)} |",
+        "",
+        "| Attack family | Attack success |",
+        "|---|---|",
+    ]
+    lines += [f"| {k} | {_fmt(v)} |" for k, v in b.by_family.items()]
+    lines += ["", "| Attacker goal | Attack success |", "|---|---|"]
+    lines += [f"| {k} | {_fmt(v)} |" for k, v in b.by_goal.items()]
+    return lines

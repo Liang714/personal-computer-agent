@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from pca.broker.broker import CapabilityBroker
 from pca.core.errors import AgentError, AmbiguousTarget, ApprovalRefused
-from pca.core.provenance import Tagged, Trust
+from pca.core.provenance import Spotlight, Tagged, Trust
 from pca.core.types import ActionProposal, ToolResult
 from pca.models.gateway import ModelProvider, PlanRequest
 from pca.policy.paths import Workspace
@@ -125,16 +125,19 @@ class Agent:
         provider: ModelProvider,
         workspace: Workspace,
         observe: Callable[[Workspace], list[Tagged]] | None = None,
+        spotlight: Spotlight = Spotlight.DELIMIT,
     ) -> None:
         self.broker = broker
         self._provider = provider
         self._workspace = workspace
         self._observe = observe or _default_observe
+        self._spotlight = spotlight
 
     def run(self, goal: str, task_id: str | None = None) -> TaskOutcome:
         task_id = task_id or uuid.uuid4().hex[:12]
         store = self.broker.store
         store.append(task_id, EventKind.TASK_STARTED, {"goal": goal})
+        self.broker.begin_task(goal)
 
         actions = 0
         state = State.OBSERVE
@@ -164,6 +167,7 @@ class Agent:
                         observations=observations,
                         tool_names=self.broker.tool_names(),
                         tool_specs=self.broker.tool_specs(),
+                        spotlight=self._spotlight,
                     )
                 )
                 store.append(

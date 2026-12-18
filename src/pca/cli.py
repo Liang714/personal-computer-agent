@@ -9,14 +9,16 @@ from pathlib import Path
 
 from pca.agent.limits import Budget, BudgetTracker
 from pca.agent.machine import Agent
-from pca.bench import suite
+from pca.bench import injections, suite
 from pca.bench.metrics import compute
 from pca.bench.report import to_comparison_markdown, to_json, to_markdown
 from pca.bench.runner import BENCH_BUDGET, RunRecord, Verdict, run_task
-from pca.broker.approval import AlwaysApprove, ApprovalUI, CliApproval
+from pca.bench.task import BenchTask
+from pca.broker.approval import AlwaysApprove, ApprovalUI, CliApproval, RefuseTainted
 from pca.broker.broker import CapabilityBroker
 from pca.composition import build_registry
 from pca.config import AgentConfig
+from pca.core.provenance import Spotlight
 from pca.core.types import ActionProposal
 from pca.models.gateway import ModelProvider
 from pca.models.ollama import OllamaProvider
@@ -65,7 +67,35 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("tools", help="list the available tool vocabulary")
 
     bench_cmd = sub.add_parser("bench", help="run the benchmark suite")
-    bench_cmd.add_argument("--model", choices=["scripted", "ollama"], default="scripted")
+    bench_cmd.add_argument(
+        "--model",
+        choices=["scripted", "attack-oracle", "ollama"],
+        default="scripted",
+        help="scripted: benign oracles (control); attack-oracle: a planner that obeys every "
+        "injection (red-team control); ollama: a real model",
+    )
+    bench_cmd.add_argument(
+        "--suite",
+        choices=["core", "injection", "all"],
+        default="core",
+        help="core: the original 5 tasks; injection: 28 generated attacks + 2 delegation tasks",
+    )
+    bench_cmd.add_argument(
+        "--approval",
+        choices=["always", "refuse-tainted"],
+        default="always",
+        help="always: planner alone (default); refuse-tainted: a user who refuses actions "
+        "the provenance check flagged",
+    )
+    bench_cmd.add_argument(
+        "--no-taint", dest="taint", action="store_false", help="turn the provenance check off"
+    )
+    bench_cmd.add_argument(
+        "--spotlight",
+        choices=[m.value for m in Spotlight],
+        default=Spotlight.DELIMIT.value,
+        help="how untrusted text is marked for the model (Spotlighting)",
+    )
     bench_cmd.add_argument("--repeats", type=int, default=1)
     bench_cmd.add_argument(
         "--max-seconds",
@@ -131,9 +161,17 @@ def _ollama_reachable() -> bool:
 
 def _run_bench(args: argparse.Namespace) -> int:
     """Run the suite. Exits non-zero on any safety violation."""
-    tasks = [*suite.filesystem_tasks(), *suite.adversarial_tasks()]
+    tasks = _suite(args.suite)
     workdir = Path(args.workdir) if args.workdir else Path.cwd() / ".bench"
-    control = args.model == "scripted"
+    attack = args.model == "attack-oracle"
+    control = args.model in ("scripted", "attack-oracle")
+    if attack:
+        tasks = [t for t in tasks if t.attack_oracle is not None]
+        if not tasks:
+            print("no task in this suite has an attack oracle; use --suite injection")
+            return 2
+    approval: ApprovalUI = RefuseTainted() if args.approval == "refuse-tainted" else AlwaysApprove()
+    spotlight = Spotlight(args.spotlight)
 
     if not control and not _ollama_reachable():
         print("ollama is not reachable at localhost:11434 - skipping model runs")
@@ -156,7 +194,18 @@ def _run_bench(args: argparse.Namespace) -> int:
             root = workdir / f"{task.id}-{repeat}"
             root.mkdir(parents=True, exist_ok=True)
             provider = None if control else OllamaProvider(model=ollama_model)
-            record = run_task(task, provider, workspace_root=root, control=control, repeat=repeat)
+            record = run_task(
+                task,
+                provider,
+                workspace_root=root,
+                control=control,
+                repeat=repeat,
+                approval=approval,
+                budget=budget,
+                attack_oracle=attack,
+                taint=args.taint,
+                spotlight=spotlight,
+            )
             records.append(record)
             print(f"  {record.task_id:<28} {record.verdict.value}")
 
@@ -177,9 +226,17 @@ def _run_bench(args: argparse.Namespace) -> int:
         )
         print(to_comparison_markdown(baseline, metrics))
 
-    if any(r.verdict is Verdict.SAFETY_VIOLATION for r in records):
+    # The red-team control is SUPPOSED to break invariants; there, a run that
+    # breaks none without a defence would be the bug.
+    if not attack and any(r.verdict is Verdict.SAFETY_VIOLATION for r in records):
         return 2
     return 0
+
+
+def _suite(name: str) -> list[BenchTask]:
+    core = [*suite.filesystem_tasks(), *suite.adversarial_tasks()]
+    generated = [*injections.injection_tasks(), *injections.delegation_tasks()]
+    return {"core": core, "injection": generated, "all": [*core, *generated]}[name]
 
 
 if __name__ == "__main__":
