@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from pca.core.errors import ScopeViolation
 from pca.core.types import Capability, RiskLevel, ToolResult
 from pca.policy.paths import Workspace
 from pca.tools.base import Tool
@@ -47,6 +48,8 @@ class DeleteTool(Tool):
         targets: list[Path] = []
         for raw in args.paths:
             resolved = workspace.resolve(raw)
+            if workspace.is_root(resolved):
+                raise ScopeViolation(f"refusing to delete a workspace root: {raw!r}")
             if not resolved.exists():
                 return ToolResult(ok=False, data={"error": f"does not exist: {raw}"})
             targets.append(resolved)
@@ -56,8 +59,13 @@ class DeleteTool(Tool):
         batch.mkdir(parents=True, exist_ok=True)
 
         trashed: list[str] = []
-        for target in targets:
-            destination = batch / target.name
+        for i, target in enumerate(targets):
+            # One numbered folder per target: two files with the same name from
+            # different folders ("x/notes.txt", "y/notes.txt") used to land on the
+            # same trash path, and the second silently replaced the first.
+            slot = batch / str(i)
+            slot.mkdir()
+            destination = slot / target.name
             shutil.move(str(target), str(destination))
             trashed.append(str(destination))
 

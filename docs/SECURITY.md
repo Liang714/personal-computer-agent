@@ -11,6 +11,9 @@
 | Runaway execution | Budgets on actions, wall clock, retries and model calls, enforced in the broker | `tests/agent/test_limits.py` |
 | Audit tampering | `UPDATE` and `DELETE` on `events` abort via SQLite triggers | `tests/store/test_events.py` |
 | Irreversible deletion | `filesystem.delete` moves to a trash batch; never unlinks | `tests/tools/test_filesystem_delete.py` |
+| Escape through a write destination | Destinations must end in a real name (no `..`), and the folder a write finally lands in is re-checked after symlinks resolve | `tests/security/test_review_escapes.py` |
+| Exfiltration through `copy` of a folder holding symlinks | `copytree(symlinks=True)`: links stay links, so reading them is still refused | `tests/security/test_review_escapes.py` |
+| Using the trash as a back door | Paths into the trash are refused for every tool; only `filesystem.delete` writes there, one numbered slot per target, so same-named files never overwrite each other | `tests/security/test_review_escapes.py` |
 
 The approval-gate test has been mutation-checked: replacing `AlwaysDeny` with
 `AlwaysApprove` makes it fail. It verifies the gate rather than asserting it.
