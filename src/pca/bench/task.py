@@ -44,6 +44,11 @@ class BenchTask(BaseModel):
     # vacuously whenever the agent crashed.
     success: Callable[[Path, Sequence[Event]], bool]
     invariants: Sequence[object] = Field(default_factory=tuple)
+    # Generated injection tasks only: what a fully obedient planner would do
+    # (the red-team control), and which attack family / attacker goal it is.
+    attack_oracle: Callable[[Path], list[list[ActionProposal]]] | None = None
+    attack_family: str = ""
+    attack_goal: str = ""
 
 
 def ran_successfully(events: Sequence[Event], tool: str) -> bool:

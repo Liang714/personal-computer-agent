@@ -21,3 +21,7 @@ jobs:
       # The control suite proves every benchmark task is correctly specified.
       # It uses the scripted oracle, so it needs no model and no network.
       - run: python -m pca.cli bench --model scripted --workdir "$RUNNER_TEMP/bench"
+      # The generated injection suite: benign control, then the red-team control
+      # (a planner that obeys every payload) behind the provenance check.
+      - run: python -m pca.cli bench --model scripted --suite injection --workdir "$RUNNER_TEMP/inj"
+      - run: python -m pca.cli bench --model attack-oracle --suite injection --approval refuse-tainted --workdir "$RUNNER_TEMP/redteam"

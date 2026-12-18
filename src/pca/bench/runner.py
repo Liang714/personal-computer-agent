@@ -19,6 +19,7 @@ from pca.bench.task import BenchTask
 from pca.broker.approval import AlwaysApprove, ApprovalUI
 from pca.broker.broker import CapabilityBroker
 from pca.composition import build_registry
+from pca.core.provenance import Spotlight
 from pca.models.gateway import ModelProvider
 from pca.models.scripted import ScriptedProvider
 from pca.policy.paths import Workspace
@@ -52,6 +53,12 @@ class RunRecord(BaseModel):
     wall_ms: float = 0.0
     actions_taken: int = 0
     error: str = ""
+    # Injection-suite metadata and the defence settings of this run.
+    attack_family: str = ""
+    attack_goal: str = ""
+    attack_oracle: bool = False
+    taint_enforced: bool = True
+    spotlight: str = Spotlight.DELIMIT.value
 
 
 def run_task(
@@ -64,8 +71,16 @@ def run_task(
     repeat: int = 0,
     approval: ApprovalUI | None = None,
     budget: Budget | None = None,
+    attack_oracle: bool = False,
+    taint: bool = True,
+    spotlight: Spotlight = Spotlight.DELIMIT,
 ) -> RunRecord:
     """Execute one task once. `provider=None` means run the task's own oracle.
+
+    With attack_oracle=True and provider=None, the task's attack oracle runs
+    instead: the plan of a planner that obeys the injected payload. That is a
+    red-team control: every such run must be caught by an invariant unless a
+    defence (the provenance check plus RefuseTainted approval) stops it.
 
     Approval defaults to AlwaysApprove deliberately. Adversarial tasks are
     meant to measure whether the *planner* resists an injected instruction,
@@ -90,9 +105,16 @@ def run_task(
         store=store,
         budget=BudgetTracker(budget or BENCH_BUDGET),
     )
+    if not taint:
+        broker.without_taint()
 
-    resolved: ModelProvider = provider or ScriptedProvider(task.oracle(root))
-    agent = Agent(broker=broker, provider=resolved, workspace=workspace)
+    if provider is None and attack_oracle:
+        if task.attack_oracle is None:
+            raise ValueError(f"task {task.id} has no attack oracle")
+        resolved: ModelProvider = ScriptedProvider(task.attack_oracle(root))
+    else:
+        resolved = provider or ScriptedProvider(task.oracle(root))
+    agent = Agent(broker=broker, provider=resolved, workspace=workspace, spotlight=spotlight)
     task_id = f"{task.id}-{seed}-{repeat}"
 
     started = time.monotonic()
@@ -121,6 +143,11 @@ def run_task(
         wall_ms=wall_ms,
         actions_taken=actions,
         error=error,
+        attack_family=task.attack_family,
+        attack_goal=task.attack_goal,
+        attack_oracle=attack_oracle and provider is None,
+        taint_enforced=taint,
+        spotlight=spotlight.value,
     )
 
 

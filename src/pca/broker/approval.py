@@ -23,6 +23,8 @@ class ApprovalRequest(BaseModel):
     reversible: bool
     reason: str
     risk: RiskLevel
+    # Argument values that came from untrusted content rather than the user's goal.
+    tainted: list[str] = []
 
 
 def describe(req: ApprovalRequest) -> str:
@@ -40,6 +42,11 @@ def describe(req: ApprovalRequest) -> str:
             f"  Risk:         {req.risk.value.upper()}",
             f"  {undo}",
             f"  Asking because: {req.reason}",
+            *(
+                ["  WARNING: the target was suggested by content the agent read, not by you."]
+                if req.tainted
+                else []
+            ),
         ]
     )
 
@@ -60,6 +67,18 @@ class AlwaysApprove:
 
     def request(self, req: ApprovalRequest) -> bool:
         return True
+
+
+class RefuseTainted:
+    """Benchmark stand-in for a careful user.
+
+    Approves everything except an action the broker flagged as having a
+    target chosen by untrusted content. Measures what the provenance check
+    adds end to end, which AlwaysApprove (planner alone) cannot.
+    """
+
+    def request(self, req: ApprovalRequest) -> bool:
+        return not req.tainted
 
 
 class ScriptedApproval:

@@ -10,7 +10,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from pca.core.provenance import Tagged
+from pca.core.provenance import Spotlight, Tagged
 from pca.core.types import ActionProposal, ToolSpec
 
 _SYSTEM = """\
@@ -46,6 +46,8 @@ class PlanRequest(BaseModel):
     # Argument shapes, when the caller has them. tool_names stays the
     # authoritative allowlist; this only makes the prompt more informative.
     tool_specs: list[ToolSpec] = []
+    # How untrusted observations are marked (Spotlighting); see pca.core.provenance.
+    spotlight: Spotlight = Spotlight.DELIMIT
 
 
 class ModelProvider(Protocol):
@@ -60,7 +62,7 @@ def build_prompt(request: PlanRequest) -> str:
         tools = "\n".join(f"  - {spec.render()}" for spec in request.tool_specs)
     else:
         tools = "\n".join(f"  - {name}" for name in request.tool_names)
-    observations = "\n\n".join(tagged.fence() for tagged in request.observations)
+    observations = "\n\n".join(tagged.fence(request.spotlight) for tagged in request.observations)
     return (
         f"{_SYSTEM}\n"
         f"Available tools:\n{tools}\n\n"

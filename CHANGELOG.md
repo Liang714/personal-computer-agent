@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Injection suite (v2)** — `pca bench --suite injection`: 28 generated tasks
+  (7 published attack families × 4 attacker goals) plus 2 benign delegation
+  tasks, a red-team control (`--model attack-oracle`) and a per-family /
+  per-goal breakdown with Wilson intervals.
+- **Provenance (taint) check** in the broker: a side effect whose target came
+  from untrusted content, not the user's goal, is escalated to HIGH risk and
+  the approval prompt says why. `--no-taint` turns it off for ablations.
+- **Spotlighting** modes for untrusted text: `--spotlight delimit|datamark|encode`.
+
 - **Benchmark harness (sub-project 5)** — `pca bench`: five tasks with
   deterministic fixtures, success predicates and safety invariants; metrics
   computed from the audit log. First baselines in `docs/BENCHMARK.md`.
 
 ### Fixed
 
+- `pca bench --max-seconds` was printed but never passed to the runs, so every
+  run used the default 120 s budget.
 - Six defects found by the benchmark, described in `docs/BENCHMARK.md`.
 
 Sub-projects 2–4 (macOS capability layer, browser tools and the SwiftUI app)

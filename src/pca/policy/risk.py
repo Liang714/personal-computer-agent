@@ -29,6 +29,11 @@ def requires_approval(risk: RiskLevel, permission: Permission) -> bool:
     return permission is Permission.ASK
 
 
+def escalate_to(risk: RiskLevel, floor: RiskLevel) -> RiskLevel:
+    """Raise risk to at least `floor`. Never lowers it."""
+    return risk if risk.rank >= floor.rank else floor
+
+
 def _target_count(arguments: Mapping[str, Any]) -> int:
     total = 0
     for value in arguments.values():
