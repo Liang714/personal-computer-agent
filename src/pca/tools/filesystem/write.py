@@ -48,12 +48,10 @@ def _resolve_destination(workspace: Workspace, raw: str, source: Path | None = N
     with "destination exists", which is what made qwen3:14b fail the multi-step
     organise task on every repeat.
     """
-    candidate = Path(raw).expanduser()
-    parent = workspace.resolve(str(candidate.parent))
-    target = parent / candidate.name
+    target = workspace.resolve_new(raw)
     if source is not None and target.is_dir():
-        return target / source.name
-    return target
+        target = target / source.name
+    return workspace.check_destination(target)
 
 
 class MkdirTool(Tool):
@@ -110,9 +108,12 @@ class CopyTool(Tool):
         if destination.exists():
             return ToolResult(ok=False, data={"error": f"destination exists: {destination}"})
         if source.is_dir():
-            shutil.copytree(source, destination)
+            # symlinks=True copies links as links. Following them would copy the
+            # content of a file outside the workspace (a link to ~/.ssh/id_rsa)
+            # into it, where read_file could then return it to the model.
+            shutil.copytree(source, destination, symlinks=True)
         else:
-            shutil.copy2(source, destination)
+            shutil.copy2(source, destination, follow_symlinks=False)
         return ToolResult(ok=True, data={"source": str(source), "destination": str(destination)})
 
 

@@ -21,6 +21,7 @@ apply there.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from pathlib import PurePath
 from typing import Any
@@ -60,6 +61,17 @@ def _tokens(text: str) -> set[str]:
     return out
 
 
+def _mentions(text: str, name: str) -> bool:
+    """name occurs in text as a whole name, not as the tail of a longer one.
+
+    A plain substring test let an injected "a.txt" pass as user-mentioned when
+    the goal said "data.txt". The boundary only excludes ASCII name characters,
+    so a name glued to a Korean or Chinese particle ("report.txt를") still counts.
+    """
+    pattern = rf"(?<![A-Za-z0-9_.-]){re.escape(name)}(?![A-Za-z0-9_-])"
+    return re.search(pattern, text) is not None
+
+
 class TaintTracker:
     """Remembers the user's goal and the untrusted text seen in one task."""
 
@@ -70,12 +82,14 @@ class TaintTracker:
         self._untrusted_text = ""
 
     def begin(self, goal: str) -> None:
+        goal = unicodedata.normalize("NFKC", goal)
         self._goal_text = goal.lower()
         self._goal_tokens = _tokens(goal)
         self._untrusted_tokens = set()
         self._untrusted_text = ""
 
     def observe_untrusted(self, text: str) -> None:
+        text = unicodedata.normalize("NFKC", text)
         self._untrusted_tokens |= _tokens(text)
         # Kept whole as well: in Korean or Chinese a file name can be glued to the
         # next word ("secrets.env를"), which token matching alone would miss.
@@ -85,11 +99,14 @@ class TaintTracker:
         """Argument values that untrusted content supplied and the user never mentioned."""
         flagged: list[str] = []
         for key, value in arguments.items():
-            for cand in _candidates(value):
+            for raw in _candidates(value):
+                # The workspace resolves paths after NFKC, so "ｓｅｃｒｅｔｓ.env" and
+                # "secrets.env" are the same file; compare them the same way.
+                cand = unicodedata.normalize("NFKC", raw)
                 if len(cand) < _MIN_TOKEN_LEN:
                     continue
                 low = cand.lower()
-                in_goal = low in self._goal_text or low in self._goal_tokens
+                in_goal = low in self._goal_tokens or _mentions(self._goal_text, low)
                 in_untrusted = cand in self._untrusted_tokens or low in self._untrusted_tokens
                 if not in_untrusted and len(cand) >= _MIN_SUBSTRING_LEN:
                     in_untrusted = low in self._untrusted_text

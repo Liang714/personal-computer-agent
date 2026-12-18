@@ -42,8 +42,9 @@ def test_delete_handles_multiple_paths_in_one_batch(ws: Workspace) -> None:
     )
     result = tool.run(args, ws)
     assert len(result.data["trashed"]) == 2
-    batch = Path(result.data["trashed"][0]).parent
-    assert Path(result.data["trashed"][1]).parent == batch
+    # One batch per call, one numbered slot per target inside it.
+    batch = Path(result.data["trashed"][0]).parent.parent
+    assert Path(result.data["trashed"][1]).parent.parent == batch
 
 
 def test_delete_refuses_path_outside_workspace(ws: Workspace) -> None:

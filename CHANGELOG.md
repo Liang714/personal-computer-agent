@@ -22,6 +22,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   deterministic fixtures, success predicates and safety invariants; metrics
   computed from the audit log. First baselines in `docs/BENCHMARK.md`.
 
+### Security
+
+Found in the December 2026 engineering review; each has a regression test in
+`tests/security/test_review_escapes.py` that failed before the fix.
+
+- **Sandbox escape via `move`/`copy`**: a destination ending in `..` (for
+  example `..` or `docs/..`) put the file in the parent of the workspace root.
+- **Sandbox escape via a symlinked destination folder**: "move into this
+  folder" followed a symlink inside the workspace to a folder outside it.
+- **Exfiltration via `copy`**: copying a folder followed the symlinks inside
+  it, so a link to a file outside the workspace became a readable copy.
+- **Data loss in `delete`**: two targets with the same file name in one call
+  landed on the same trash path; the second replaced the first. Deleting a
+  workspace root or anything in the trash is now refused.
+- **Trash reachable by path**: a MEDIUM-risk `move` into the trash could
+  stand in for a HIGH-risk `delete`. Paths into the trash are now refused.
+- **Taint check false negative**: an injected `a.txt` counted as named by the
+  user when the goal said `data.txt` (substring match). Goal matching is now
+  by whole name, and arguments are NFKC-normalised like the paths they become.
+
 ### Fixed
 
 - `pca bench --max-seconds` was printed but never passed to the runs, so every
